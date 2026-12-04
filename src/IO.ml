@@ -977,6 +977,22 @@ let from_in_chars ch =
     ~input
     ~close:ch#close_in
 
+let from_buf_in ?(close=ignore) (buf:Buf_in.t) =
+  let read () =
+    Buf_in.refill_if_empty buf;
+    let c = Bytes.unsafe_get buf.buf buf.pos in
+    Buf_in.consume buf 1;
+    c
+  in
+  let input into i len =
+    Buf_in.refill_if_empty buf;
+    let n = min len buf.len in
+    Bytes.blit buf.buf buf.pos into i n;
+    Buf_in.consume buf n;
+    n
+  in
+  create_in_full ~read ~input ~close ~as_buffered:(fun () -> Some buf) ()
+
 let from_out_chars ch =
   let output s p l =
     for i = p to p + l - 1 do

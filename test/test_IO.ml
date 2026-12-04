@@ -342,6 +342,44 @@ let test_buf_in_create () =
   let bad = IO.Buf_in.create (Bytes.create 2) ~fill:(fun _ -> 3) in
   assert (try bad.IO.Buf_in.refill (); false with Failure _ -> true)
 
+(* [from_buf_in]: a [Buf_in.create] view refilled [chunk] bytes at a time. *)
+let buf_in_of_string ~chunk s =
+  let n = String.length s in
+  let src = ref 0 in
+  IO.Buf_in.create (Bytes.create chunk) ~fill:(fun buf ->
+    let k = min chunk (n - !src) in
+    Bytes.blit_string s !src buf 0 k;
+    src := !src + k;
+    k)
+
+let test_from_buf_in_read () =
+  let inp = IO.from_buf_in (buf_in_of_string ~chunk:3 "hello
+world
+end") in
+  assert (IO.read inp = 'h');
+  assert (Bytes.to_string (IO.nread inp 3) = "ell");
+  assert (IO.read_line inp = "o");
+  assert (IO.read_line inp = "world");
+  assert (IO.read_all inp = "end");
+  assert (try ignore (IO.read inp); false with IO.No_more_input -> true);
+  assert (try ignore (IO.input inp (Bytes.create 4) 0 4); false
+          with IO.No_more_input -> true)
+
+let test_from_buf_in_close () =
+  let closed = ref 0 in
+  let buf = buf_in_of_string ~chunk:4 "abcdef" in
+  let inp = IO.from_buf_in ~close:(fun () -> incr closed) buf in
+  (* the view is shared with the input *)
+  assert (IO.read inp = 'a');
+  assert (buf.IO.Buf_in.len = 3);
+  IO.Buf_in.consume buf 1;
+  assert (IO.read inp = 'c');
+  IO.close_in inp;
+  assert (!closed = 1);
+  assert (try ignore (IO.read inp); false with IO.Input_closed -> true);
+  (* default [close] does nothing *)
+  IO.close_in (IO.from_buf_in (buf_in_of_string ~chunk:2 "x"))
+
 let register_read_line () =
   let r = Util.register1 "IO" in
   r "read_line/unbuffered" test_read_line_unbuffered;
@@ -358,7 +396,15 @@ let register_read_line () =
       "input_string", IO.input_string;
       "chunked1", chunked_input ~chunk:1;
       "chunked3", chunked_input ~chunk:3;
-      "offset", offset_input ];
+      "offset", offset_input;
+      "from_buf_in", (fun s -> IO.from_buf_in (buf_in_of_string ~chunk:3 s)) ];
+  r "read_line/from_buf_in" (fun () ->
+    for chunk = 1 to 5 do
+      check_read_lines ~what:(Printf.sprintf "from_buf_in chunk=%d" chunk)
+        (fun s -> IO.from_buf_in (buf_in_of_string ~chunk s))
+    done);
+  r "from_buf_in/read" test_from_buf_in_read;
+  r "from_buf_in/close" test_from_buf_in_close;
   r "input_bytes/read_sync" test_input_bytes_read_sync;
   r "Buf_in/create" test_buf_in_create
 
