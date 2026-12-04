@@ -434,4 +434,13 @@ class out_chars : 'a output ->
 val from_in_channel : #in_channel -> input
 val from_out_channel : #out_channel -> unit output
 val from_in_chars : #in_chars -> input
+
+val from_buf_in : ?close:(unit -> unit) -> Buf_in.t -> input
+(** [from_buf_in ?close buf] is an input reading from [buf], refilling it
+    as needed.
+
+    This is a shortcut for {!create} that uses [buf] for all reads.
+    @param close called by {!close_in}. Default is [ignore].
+    @since 1.9 *)
+
 val from_out_chars : #out_chars -> unit output
